@@ -1,10 +1,8 @@
 # Tariq’s MicroTask – Article Writing Workspace
 
-A microtask platform where writers claim one article-writing assignment at a time. Each assignment is an article title plus a cloud-hosted outline URL. Claiming is enforced in PostgreSQL, so an article can be claimed only once, globally.
+Writers click **Claim Article Writing Guide** and receive the next unclaimed article and its outline. Each article can be claimed only once. There is no login, sign-up or user account.
 
-Stack: HTML5, CSS3, JavaScript ES Modules, Supabase (PostgreSQL, RLS, RPC, anonymous auth), GitHub Pages.
-
-There is no login or sign-up screen. Each browser gets a writer identity in the background (see section 2.4).
+Stack: HTML5, CSS3, JavaScript (ES Modules), Supabase (PostgreSQL + RPC), GitHub Pages.
 
 ---
 
@@ -15,12 +13,12 @@ tariqs-microtask/
 ├── index.html
 ├── css/style.css
 ├── js/
-│   ├── app.js        # startup, claim flow, outline opening
-│   ├── auth.js       # Supabase client and silent writer session
-│   ├── claims.js     # calls to secure RPC functions
+│   ├── app.js        # claim button, outline opening
+│   ├── claims.js     # Supabase client and claim call
 │   └── ui.js         # DOM rendering helpers
-├── config/supabase-config.js   # URL + publishable key (edit this)
+├── config/supabase-config.js   # project URL + publishable key
 ├── database/
+│   ├── reset.sql                 # only if upgrading an old install
 │   ├── schema.sql
 │   ├── functions.sql
 │   ├── policies.sql
@@ -33,114 +31,48 @@ tariqs-microtask/
 
 ## 2. Supabase setup
 
-### 2.1 Create the project
+### 2.1 Run the SQL (in the SQL Editor, in this order)
 
-1. Create a new project at supabase.com.
-2. Copy the **Project URL** and the **anon / publishable key** from *Project Settings → API*.
+1. **Upgrading from the earlier version only:** run `database/reset.sql`. It removes the old claims table and functions. Your imported articles are kept.
+2. `database/schema.sql`
+3. `database/functions.sql`
+4. `database/policies.sql`
 
-### 2.2 Run the SQL files (in this order)
+### 2.2 Import the articles
 
-Open *SQL Editor → New query* and run each file in full:
+*Table Editor → writing_articles → Insert → Import data from CSV.* Use `database/sample-data.csv` for testing, or your own file based on `database/writing-articles-import-template.csv`. Every `outline_url` must start with `https://`.
 
-1. `database/schema.sql`: creates `writing_articles` and `writing_claims`, with the unique constraints and indexes.
-2. `database/functions.sql`: creates `claim_next_writing_article()`, `get_my_active_writing_claim()` and `set_writing_claim_status()`.
-3. `database/policies.sql`: enables RLS, removes direct browser table access, and adds the read-own-claims policy.
+### 2.3 Check the connection settings
 
-### 2.3 Import the article assignments
+`config/supabase-config.js` holds your project URL and publishable key. Those are the only settings the browser needs.
 
-1. Open *Table Editor → writing_articles → Insert → Import data from CSV*.
-2. Upload `database/sample-data.csv` for testing, or your own file based on `database/writing-articles-import-template.csv`.
-3. Every `outline_url` must start with `https://`. The database rejects any other value.
-
-### 2.4 Enable anonymous sign-in (required)
-
-*Authentication → Providers → Anonymous Sign-Ins*: turn it **on**.
-
-The app calls `signInAnonymously()` on the first visit. Supabase creates an invisible session for that browser, and its user ID identifies the writer for claims and RLS. The writer never sees a form. The session survives page refreshes.
-
-Turn off *Allow new users to sign up* under *Authentication → Providers → Email* if you don't use email login. It has no effect on anonymous sessions, but it removes an unused sign-up path.
-
-### 2.5 Set the site URL
-
-*Authentication → URL Configuration*: set **Site URL** to your GitHub Pages address, for example `https://YOUR-USERNAME.github.io/tariqs-microtask/`.
-
-### 2.6 Connect the frontend
-
-Edit `config/supabase-config.js`:
-
-```js
-export const SUPABASE_URL = 'https://abcdefghijk.supabase.co';
-export const SUPABASE_ANON_KEY = 'eyJhbGciOi...your-anon-key...';
-```
-
-Use only the anon / publishable key. Never put the `service_role` key in this project.
+No sign-in provider needs to be enabled. Leave Anonymous Sign-Ins off.
 
 ---
 
-## 3. Important: what "no login" means
+## 3. Deploying to GitHub Pages
 
-Without a login, the app cannot tell who a writer is. These consequences follow:
+1. Upload the project to a GitHub repository. **Upload the folders (`css`, `js`, `config`, `database`) along with `index.html`, rather than the files loose**, so the paths keep working.
+2. *Settings → Pages → Deploy from a branch → main → / (root).*
+3. The site is at `https://YOUR-USERNAME.github.io/REPO-NAME/`.
 
-- **Anyone with the link can claim.** Anonymous sessions are free to create, so anyone who opens the site gets an assignment. If you need only invited writers, you must add identity, such as a login or a per-writer link token. Do not rely on the absence of a login to restrict access.
-- **A new browser or cleared storage is a new writer.** Clearing site data, switching browsers or using a private window starts a new identity. The old claim stays active under the old identity, so that writer cannot claim again until an administrator resolves it.
-- **Resolving an orphaned claim** (writer lost access):
-
-  ```sql
-  -- find it
-  select * from public.writing_claims where status = 'active';
-  -- mark it rejected: the article stays unavailable to others
-  select public.set_writing_claim_status('<claim-uuid>', 'rejected');
-  ```
-
-- **Anonymous users accumulate** in *Authentication → Users*. Clean them up periodically if the list grows.
+Test locally with `python3 -m http.server 8080` and open `http://localhost:8080`. ES modules don't load from `file://`.
 
 ---
 
-## 4. Running locally
-
-ES modules do not load from `file://`, so serve the folder over HTTP:
-
-```bash
-cd tariqs-microtask
-python3 -m http.server 8080
-# open http://localhost:8080
-```
-
-If the page loads without styling, you are probably opening `index.html` directly or the `css/` folder is not beside it. Serve the folder as above.
-
----
-
-## 5. Deploying to GitHub Pages
-
-1. Create a GitHub repository, for example `tariqs-microtask`.
-2. Push the project files to the `main` branch, with `index.html` at the root.
-3. Go to *Settings → Pages*. Under *Build and deployment*, choose **Deploy from a branch**, select `main` and `/ (root)`, then save.
-4. After a minute the site is live at `https://YOUR-USERNAME.github.io/tariqs-microtask/`.
-5. Add that address to Supabase (see 2.5).
-
-All paths are relative, so the app works from a repository subpath.
-
----
-
-## 6. How claiming works
+## 4. How claiming works
 
 | Requirement | Where it is enforced |
 |---|---|
-| Writer identity | Anonymous session; `auth.uid()` inside the RPC. The browser never sends a user id. |
-| One active claim per writer | Partial unique index on `writing_claims(user_id) WHERE status = 'active'` |
-| Existing claim is returned, not replaced | Checked inside `claim_next_writing_article()` |
-| Article claimed once, globally | `UNIQUE(article_id)` on `writing_claims` |
-| Concurrent requests are safe | Per-user advisory lock, `FOR UPDATE SKIP LOCKED`, and retry on `unique_violation` |
-| Browser cannot write claims | RLS with no insert, update or delete policies, plus revoked table grants |
-| Outline opens in a new tab | `window.open` after the server confirms the claim, with a manual button as fallback |
+| Each article claimed once | `UNIQUE(article_id)` on `writing_claims` |
+| Simultaneous clicks get different articles | `FOR UPDATE SKIP LOCKED`, plus a retry if two calls still collide |
+| Browser cannot read the claims or articles tables directly | RLS enabled with no policies, and table access revoked from `anon` |
+| Only the claim function is callable from the browser | `EXECUTE` granted to `anon` on `claim_next_writing_article()` only |
+| Outline opens in a new tab | `window.open` after the claim, with a manual button as fallback |
 
-### Assignment lifecycle
+### Status changes (review process)
 
-- `active`: claimed, not yet submitted. The writer holds one active assignment.
-- `submitted`: submitted through the external process. The writer may claim again. The article stays unavailable.
-- `rejected`: the review rejected the work. The writer may claim again. The article stays unavailable.
-
-Status changes run from a trusted environment (SQL Editor as admin, or an Edge Function with the service role key):
+Articles stay claimed after review. The review process can mark a claim as submitted or rejected:
 
 ```sql
 select public.set_writing_claim_status('<claim-uuid>', 'submitted');
@@ -148,39 +80,26 @@ select public.set_writing_claim_status('<claim-uuid>', 'submitted');
 select public.set_writing_claim_status('<claim-uuid>', 'rejected');
 ```
 
----
-
-## 7. Security checklist
-
-- [x] Only the anon / publishable key is in browser code.
-- [x] RLS enabled on both tables.
-- [x] Browser roles have no direct access to `writing_articles`.
-- [x] Writers can read only their own rows in `writing_claims`.
-- [x] Claim and status functions are `SECURITY DEFINER` with a fixed `search_path`.
-- [x] `claim_next_writing_article` is executable only by `authenticated`.
-- [x] `set_writing_claim_status` is executable only by `service_role`.
-- [x] Outline URLs are validated as `https://` in the database and in the client.
-- [ ] Restricting who can claim requires identity (see section 3). Decide before going live.
+This function is available only to the service role and the SQL Editor.
 
 ---
 
-## 8. Testing checklist
+## 5. Known limits
 
-- [ ] Open the site. No login form appears, and the claim button shows.
-- [ ] Claim an article. The real title appears, and the outline opens in a new tab.
-- [ ] If the outline does not open, check the popup-blocked message and use **Open Article Outline**.
-- [ ] Click **Claim** again. It returns the same article and creates no new claim.
-- [ ] Refresh the page. The claimed state returns, and no new claim is created.
-- [ ] Open the site in a second browser (a new identity) and claim at the same moment as the first. Each gets a different article.
-- [ ] A writer with an active claim cannot claim a second article. The existing claim returns.
-- [ ] Claim every article, then try again. The app shows "No available article writing assignments at the moment."
-- [ ] Mark a claim `submitted` with `set_writing_claim_status`. That writer can claim again, and the submitted article stays unavailable.
-- [ ] Put a wrong URL in `config/supabase-config.js`. The "Database connection failed" message appears.
-- [ ] Confirm that a direct REST insert into `writing_claims` with the anon key fails.
-
----
-
-## 9. Known limits
-
-- Outlines open in a new tab after the claim is confirmed. Some browsers block tabs opened after a network request, so the manual button covers that case.
+- **There is no per-writer limit.** Without identity, the app can't stop one person from claiming many articles. Anyone with the link can claim.
+- **Refreshing the page does not restore the last claim.** The claim is recorded in the database, but the page doesn't remember which article it showed. Writers should save the outline link after claiming.
+- **Each claim is permanent until the review process changes its status.** Claimed articles stay unavailable to everyone else.
 - AI-detection decisions belong to the external review process. The platform does not claim to prove authorship.
+
+---
+
+## 6. Testing checklist
+
+- [ ] Open the site. The claim button appears with no sign-in step.
+- [ ] Click **Claim**. The article title and outline appear, and the outline opens in a new tab.
+- [ ] If the outline doesn't open, use **Open Article Outline**.
+- [ ] Claim again. A different article appears.
+- [ ] Open the site in two browsers and click **Claim** at the same moment. Each receives a different article.
+- [ ] Claim every article, then click again. The app shows "No available article writing assignments at the moment."
+- [ ] Put a wrong URL in `config/supabase-config.js`. The "Database connection failed" message appears.
+- [ ] Confirm that a direct REST read of `writing_claims` with the publishable key is denied.
